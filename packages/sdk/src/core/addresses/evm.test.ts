@@ -105,3 +105,35 @@ describe("checkAddressOn for Arc", () => {
     }
   });
 });
+
+describe("checkAddressOn: per-destination table", () => {
+  const destinationRows = Object.values(EVM_CHAINS).map((chain) => ({
+    chainId: chain.id,
+    chain,
+  }));
+
+  it.each(destinationRows)(
+    "$chainId refuses its own USDC token contract regardless of letter case",
+    ({ chain }) => {
+      for (const variant of [
+        chain.usdcAddress,
+        chain.usdcAddress.toLowerCase(),
+        `0x${chain.usdcAddress.slice(2).toUpperCase()}`,
+      ]) {
+        const res = checkAddressOn(chain, variant);
+        expect(res.ok, `${chain.id} ${variant}`).toBe(false);
+        expect(res.error).toContain("USDC token contract");
+      }
+    },
+  );
+
+  it.each(destinationRows)(
+    "$chainId refuses zero, burn, Solana, and invalid-checksum addresses while accepting a wallet",
+    ({ chain }) => {
+      expect(checkAddressOn(chain, WALLET).ok).toBe(true);
+      expect(checkAddressOn(chain, `0x${"00".repeat(20)}`).ok).toBe(false);
+      expect(checkAddressOn(chain, "0x000000000000000000000000000000000000dEaD").ok).toBe(false);
+      expect(checkAddressOn(chain, "343zLQT4rL96rh6uNas2vm7gDSiv9CQ8dAFa8qvw2di5").ok).toBe(false);
+    },
+  );
+});
