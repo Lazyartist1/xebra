@@ -1,6 +1,7 @@
 import { PRESETS } from "@xebra/network-config";
 import { describe, expect, it } from "vitest";
 import { EVM_CHAINS } from "../chains/evm.js";
+import { OFT_DEPLOYMENTS, type OftChain, type OftCoin } from "../oft/registry.js";
 import { checkAddressOn, unsafeRecipientsFor } from "./evm.js";
 
 // Foundry's first anvil account: public, with a documented EIP-55 form.
@@ -136,4 +137,36 @@ describe("checkAddressOn: per-destination table", () => {
       expect(checkAddressOn(chain, "343zLQT4rL96rh6uNas2vm7gDSiv9CQ8dAFa8qvw2di5").ok).toBe(false);
     },
   );
+});
+
+describe("checkAddressOn: the contracts of the LayerZero coins", () => {
+  const rows = (Object.keys(OFT_DEPLOYMENTS) as OftCoin[]).flatMap((coin) =>
+    (Object.entries(OFT_DEPLOYMENTS[coin]) as [OftChain, { oft: string; token: string }][])
+      .filter(([chainId]) => chainId in EVM_CHAINS)
+      .flatMap(([chainId, d]) => [
+        { coin, chainId, what: "token", address: d.token },
+        { coin, chainId, what: "LayerZero", address: d.oft },
+      ]),
+  );
+
+  it("covers every coin on every EVM chain it is on", () => {
+    expect(rows.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it.each(rows)("$chainId refuses the $coin $what contract, in any letter case", (row) => {
+    const chain = EVM_CHAINS[row.chainId as keyof typeof EVM_CHAINS];
+    for (const variant of [row.address, row.address.toLowerCase()]) {
+      const res = checkAddressOn(chain, variant);
+      expect(res.ok, `${row.chainId} ${variant}`).toBe(false);
+      expect(res.error).toContain(`the ${row.coin}`);
+    }
+  });
+
+  it("still accepts a wallet on those chains, and a coin's contract on a chain it is not on", () => {
+    expect(checkAddressOn(EVM_CHAINS.ethereum, WALLET).ok).toBe(true);
+    // The USDT0 contract on Ethereum is only refused on Ethereum.
+    const usdt0Ethereum = OFT_DEPLOYMENTS.USDT0.ethereum?.token ?? "";
+    expect(checkAddressOn(EVM_CHAINS.ethereum, usdt0Ethereum).ok).toBe(false);
+    expect(checkAddressOn(EVM_CHAINS.base, usdt0Ethereum).ok).toBe(true);
+  });
 });
